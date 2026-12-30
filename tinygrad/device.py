@@ -1,16 +1,17 @@
 from __future__ import annotations
 from dataclasses import dataclass, replace, field
 from collections import defaultdict
-from typing import Any, Callable, Generic, TypeVar, Iterator, Generator, Self
+from typing import Any, Callable, Generic, TypeVar, Iterator, Generator, Self, Sequence, TYPE_CHECKING, cast
 import importlib, inspect, functools, itertools, pathlib, os, contextlib, atexit, pickle, decimal, mmap, time, statistics
 from tinygrad.helpers import mv_address, LRU, getenv, DEBUG, GlobalCounters, PROFILE, temp, colored
 from tinygrad.helpers import Context, ALLOW_DEVICE_USAGE, MAX_BUFFER_SIZE, cpu_events, ProfileEvent, ProfilePointEvent, suppress_finalizing
 from tinygrad.helpers import select_by_name, select_first_inited, DEV, TracingKey, size_to_str, pluralize, unwrap, round_up, is_numpy_ndarray
-from tinygrad.helpers import cpu_profile, perf_counter_us, is_disk_device, canonicalize_device_name, Target, to_tuple
+from tinygrad.helpers import cpu_profile, perf_counter_us, is_disk_device, canonicalize_device_name, Target, to_tuple, NamedCallable
 from tinygrad.dtype import dtypes
 from tinygrad.runtime.support.memory import MMIOInterface
 from tinygrad.renderer import Renderer, Compiler, TinyELF
 from tinygrad.uop.ops import PatternMatcher
+if TYPE_CHECKING: from typing_extensions import Buffer as SupportsBuffer
 
 # **************** Device ****************
 
@@ -179,7 +180,7 @@ class Buffer:
       self.options = replace(self.options, nolru=True)
       if is_numpy_ndarray(opaque):
         if not opaque.flags.c_contiguous: opaque = opaque.copy(order='C')
-        opaque = BufferStorage(addr:=opaque.ctypes.data, memoryview(opaque), MMIOInterface(addr, self.nbytes))
+        opaque = BufferStorage(addr:=opaque.ctypes.data, memoryview(cast("SupportsBuffer", opaque)), MMIOInterface(addr, self.nbytes))
       elif isinstance(opaque, memoryview):
         opaque = BufferStorage(addr:=mv_address(opaque) if self.nbytes else 0, opaque, MMIOInterface(addr, self.nbytes))
       storage = opaque if isinstance(opaque, BufferStorage) else BufferStorage(opaque)
@@ -337,8 +338,9 @@ def select_renderer(t:Target) -> Renderer:
   return select_first_inited(candidates, f"No renderer for {t.device} is available", None, t)
 
 class Compiled:
-  ifaces:list[Callable] = []
-  renderers:list[type[Renderer]] = []
+  iface:Any
+  ifaces:list[type|NamedCallable[..., Any]] = []
+  renderers:Sequence[type[Renderer]] = []
   profile_events:list[ProfileEvent] = [ProfileDeviceEvent("CPU")] # NOTE: CPU is the default device.
 
   timestamp_divider: float = 1000.0
@@ -469,7 +471,7 @@ def enumerate_devices_str() -> Generator[str, None, None]:
       for iface in [i for i in d.ifaces if not i.__name__.startswith("MOCK")]:
         try:
           name = iface.__name__[:-5]
-          default_text, count = ("(default)", d.count()) if type(d.iface) is iface else (f"(DEV={name}+{device} to make default)", iface(d, 0).count) # type: ignore
+          default_text, count = ("(default)", d.count()) if type(d.iface) is iface else (f"(DEV={name}+{device} to make default)", iface(d, 0).count)
           iface_results.append(f"{colored('+', 'green')} {name}: {pluralize('device', count)} {default_text}")
         except Exception as e: iface_results.append(f"{colored('-', 'red')} {iface.__name__[:-5]}: {e}")
       for r in d.renderers:

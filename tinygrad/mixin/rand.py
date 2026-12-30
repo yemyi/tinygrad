@@ -270,7 +270,7 @@ class RandMixin(OpMixin):
     assert replacement or num_samples <= weight.shape[1], "no replacement samples must not exceed population size"
     if replacement or num_samples == 1:
       cdf = (cw := weight.cumsum(1).float()) / cw[:, -1].unsqueeze(1)
-      unif_samples = self.rand(num_samples, cdf.shape[0], 1).to(self.device)  # type: ignore[attr-defined]
+      unif_samples = self.rand(num_samples, cdf.shape[0], 1).to(self.device)  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
       indices = (unif_samples >= cdf).sum(2).permute((1, 0))
     else:
       # Efraimidis-Spirakis
@@ -295,7 +295,7 @@ class RandMixin(OpMixin):
     if not 0 <= p <= 1: raise ValueError(f"{p=} is out of range [0, 1]")
     if not TRAINING or p == 0: return self
     if p == 1: return self * 0
-    return (self.rand_like(dtype=dtypes.default_float, contiguous=False) >= p).clone().where(self, 0) / (1.0 - p)
+    return (self.rand_like(dtype=dtypes.default_float, contiguous=False) >= p).clone().where(self, 0) / (1.0 - p)  # ty: ignore[missing-union-attribute]
 
   def scaled_dot_product_attention(self, key:Self, value:Self, attn_mask:Self|None=None, dropout_p:float=0.0,
                                    is_causal:bool=False, enable_gqa:bool=False) -> Self:

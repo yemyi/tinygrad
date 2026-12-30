@@ -14,7 +14,7 @@ def run_kernel(func:int, args:int, size:int, gx:int, gy:int, gz:int, lx:int, ly:
   image, data, text_end = programs[func]
   entry, entry_size = ctypes.addressof(image) + data.entry_point_offset, text_end - data.entry_point_offset
   return run_asm(entry, entry_size, gx, gy, gz, lx, ly, lz, args, data.rsrc2, data.private_segment_size) == 0
-mc.run_kernel = run_kernel
+setattr(mc, "run_kernel", run_kernel)
 
 def hipModuleLoadData(module, image):
   elf = libc.Elf64_Ehdr.from_address(image) # the section headers end the elf

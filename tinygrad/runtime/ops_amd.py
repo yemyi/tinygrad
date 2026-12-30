@@ -66,7 +66,7 @@ def amd_sdma_submit(cmdbuf:UOp, ring:UOp, wptr:UOp, doorbell:UOp, put:UOp) -> UO
   if size_dw > rs: raise RuntimeError(f"SDMA command buffer ({size_dw*4} bytes) exceeds ring size ({rs*4} bytes)")
   put_b = put.index(0).load()
   tail = ((put_b % (rs * 4)) // 4).cast(dtypes.int)
-  fits = (size_dw <= rs - tail).cast(dtypes.int)
+  fits = cast(UOp, size_dw <= rs - tail).cast(dtypes.int)
   start_dw, zero_amt = fits * tail, (1 - fits) * (rs - tail)
   zero_tail = UOp.ccall(libc.memset, ring.after(cmdbuf).index(tail), 0, (zero_amt * 4).cast(dtypes.uint64))
   copy = UOp.ccall(libc.memcpy, ring.after(zero_tail).index(start_dw), cmdbuf.bitcast(dtypes.uint32).index(0), UOp.const(size_dw * 4, dtypes.uint64))
@@ -745,6 +745,7 @@ class PCIIface(PCIIfaceBase):
     if queue_type == kfd.KFD_IOC_QUEUE_TYPE_SDMA:
       doorbell_index = self.dev_impl.sdma.setup_ring(*(rcvr_params:=(ring._buf, ring.nbytes, gart._buf+rptr, gart._buf+wptr, idx)))
     else:
+      eop_buffer = cast(Buffer, eop_buffer)
       doorbell_index = self.dev_impl.gfx.setup_ring(*(rcvr_params:=(ring._buf, ring.nbytes, gart._buf+rptr,
         gart._buf+wptr, eop_buffer._buf, eop_buffer.nbytes, idx)))
 

@@ -57,6 +57,7 @@ tinygrad = ["py.typed"]
 linting = [
   "pylint",
   "mypy==2.3.1",
+  "ty==1.5.0",
   "typing-extensions",
   "pre-commit",
   "ruff==0.16.4",
@@ -155,6 +156,38 @@ warn_unused_ignores = false
 module = "extra.*"
 follow_imports = "skip"
 
+
+[tool.ty.src]
+include = ["tinygrad", "test/mockgpu"]
+
+[tool.ty.environment]
+python-platform = "linux"
+# Resolve the local test package before namesakes on PYTHONPATH.
+extra-paths = ["."]
+
+[tool.ty.analysis]
+# Optional backends and test dependencies aren't installed by the linting extra.
+allowed-unresolved-imports = ["_posixshmem", "capstone", "jinja2", "PIL.**", "torch", "z3", "zstandard"]
+
+[[tool.ty.overrides]]
+# DLL.bind supplies the implementations of the generated C declarations.
+include = ["tinygrad/runtime/autogen/**", "tinygrad/runtime/support/compiler_amd.py"]
+rules.invalid-implicit-return-in-function-with-stub-body = "ignore"
+
+[[tool.ty.overrides]]
+include = ["tinygrad/runtime/autogen/**"]
+rules.unused-type-ignore-comment = "ignore"
+
+[[tool.ty.overrides]]
+# Backend and mock driver overrides use device-specific names for positional arguments.
+include = [
+  "tinygrad/runtime/ops_*.py",
+  "tinygrad/runtime/support/c.py",
+  "tinygrad/runtime/support/usb.py",
+  "test/mockgpu/**/*driver.py",
+  "tinygrad/renderer/amd/dsl.py",
+]
+rules.lost-keyword-for-regular-parameter = "ignore"
 
 
 [tool.pytest.ini_options]

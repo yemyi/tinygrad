@@ -91,7 +91,7 @@ class Scheduler:
     ret = None
     if opt.op is OptOps.SPLIT:
       check(isinstance(opt.arg, tuple) and len(opt.arg) in (2, 3), f"split arg is (amt, target) or (amt, target, top), not {opt.arg}")
-      amt, new_type, top = (*cast(tuple, opt.arg), False)[0:3]
+      amt, new_type, top = cast(tuple[int, AxisType, bool], (*cast(tuple, opt.arg), False)[0:3])
       check(type(amt) is int and (amt == 0 or amt > 1) and isinstance(new_type, AxisType) and new_type in split_targets and isinstance(top, bool),
             f"invalid split arg {opt.arg}")
       if new_type is AxisType.LOCAL: check(self.ren.has_local, "locals needed for opt")

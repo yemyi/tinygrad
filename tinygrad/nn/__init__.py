@@ -1,5 +1,6 @@
 from __future__ import annotations
 import math
+from typing import cast
 from tinygrad.tensor import Tensor
 from tinygrad.dtype import dtypes
 from tinygrad.helpers import prod, make_tuple, flatten, USE_ATOMICS, TRAINING, to_tuple
@@ -54,8 +55,8 @@ class BatchNorm:
     # NOTE: wow, this is done all throughout training in most PyTorch models
     if self.track_running_stats and TRAINING:
       self.running_mean.assign(((1-self.momentum) * self.running_mean + self.momentum * batch_mean.detach()).cast(self.running_mean.dtype))
-      self.running_var.assign(((1-self.momentum) * self.running_var + self.momentum * x.numel()/(x.numel()-x.shape[1]) * batch_var.detach())
-                              .cast(self.running_var.dtype))
+      var = (1-self.momentum) * self.running_var + self.momentum * x.numel()/(x.numel()-x.shape[1]) * batch_var.detach()
+      self.running_var.assign(cast(Tensor, var.cast(self.running_var.dtype)))
       self.num_batches_tracked += 1
     return x.batchnorm(self.weight, self.bias, batch_mean, batch_var.add(self.eps).rsqrt())
 BatchNorm2d = BatchNorm3d = BatchNorm
@@ -394,7 +395,9 @@ class LSTMCell:
     self.bias_hh: Tensor|None = Tensor.zeros(hidden_size*4) if bias else None
 
   def __call__(self, x:Tensor, hc:tuple[Tensor, Tensor]|None=None) -> tuple[Tensor, Tensor]:
-    if hc is None: hc = (Tensor.zeros(x.size(0), self.weight_hh.size(1), dtype=x.dtype, buffer=False),)*2
+    if hc is None:
+      h = Tensor.zeros(x.size(0), self.weight_hh.size(1), dtype=x.dtype, buffer=False)
+      hc = (h, h)
     gates = x.linear(self.weight_ih.T, self.bias_ih) + hc[0].linear(self.weight_hh.T, self.bias_hh)
     i, f, g, o = gates.chunk(4, dim=1)
     i, f, g, o = i.sigmoid(), f.sigmoid(), g.tanh(), o.sigmoid()

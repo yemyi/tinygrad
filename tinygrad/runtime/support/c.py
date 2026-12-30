@@ -1,7 +1,7 @@
 from __future__ import annotations
 import ctypes, functools, os, pathlib, re, sys, sysconfig
 from tinygrad.helpers import ceildiv, getenv, DEBUG, OSX
-from typing import TYPE_CHECKING, get_args, Generic, ParamSpec, TypeVar
+from typing import TYPE_CHECKING, cast, get_args, Generic, ParamSpec, TypeVar
 
 def _do_ioctl(__idir, __base, __nr, __struct, __fd, *args, **kwargs):
   import tinygrad.runtime.support.system as system, fcntl
@@ -24,8 +24,9 @@ T = TypeVar("T")
 U = TypeVar("U")
 P = ParamSpec("P")
 
+# The ctypes classes are generic only in typeshed, so the runtime MRO is consistent.
 # mypy can't understand eg. ctypes.POINTER(ctypes.c_int), and python < 3.14 cannot understand ctypes.POINTER[ctypes.c_int]
-class POINTER(Generic[T], ctypes._Pointer):
+class POINTER(Generic[T], ctypes._Pointer):  # ty: ignore[inconsistent-mro]
   def __class_getitem__(cls, key): return ctypes.POINTER(key)
 def pointer(x: T) -> POINTER[T]: return ctypes.pointer(x) # type: ignore
 
@@ -35,7 +36,7 @@ else: _CFuncPtr = ctypes._CFuncPtr
 class CFUNCTYPE(Generic[T, P], _CFuncPtr):
   _flags_ = 0
   def __class_getitem__(cls, key): return ctypes.CFUNCTYPE(key[0], *key[1])
-class Array(Generic[T, U], ctypes.Array):
+class Array(Generic[T, U], ctypes.Array):  # ty: ignore[inconsistent-mro]
   _type_, _length_ = ctypes.c_byte, 0
   def __class_getitem__(cls, key): return key[0] * get_args(key[1])[0]
   def __new__(cls, ty, l): return ty * l
@@ -53,7 +54,8 @@ class Struct(ctypes.Structure):
     setattr(cls, "_real_fields_", fields)
     for i, (name, *args) in enumerate(fields): setattr(cls, name, Field(*args, name=name, idx=i))
 
-def record(cls) -> type[Struct]:
+S = TypeVar("S", bound=Struct)
+def record(cls:type[S]) -> type[S]:
   setattr(cls, "_fields_", [('_mem_', ctypes.c_byte * cls.SIZE)])
   return cls
 
@@ -69,6 +71,7 @@ class Field:
 
   # lazily resolve field descriptors
   def _resolve(self, cls):
+    name = cast(str, self.name)  # populated by register_fields or __set_name__
     if self.bit_width: # handle bitfields ourselves
       sl, set_mask = slice(self.off, self.off+(sz:=ceildiv(self.bit_width+self.bit_off, 8))), ~((mask:=(1 << self.bit_width) - 1) << self.bit_off)
       def b2i(obj): return int.from_bytes(memoryview(obj).cast("B")[sl], sys.byteorder)
@@ -76,9 +79,9 @@ class Field:
       # FIXME: signedness
       cf = property(lambda obj: b2i(obj) >> self.bit_off & mask, bset)
     # pull the CField descriptor from a dummy class, zero length arrays are so ctypes manages references to child objects for us
-    else: cf = type(self.name, (ctypes.Structure,), {"_layout_": "ms", "_pack_": 1, "_fields_": [(str(i), ctypes.c_byte*0) for i in range(self.idx)] +
-                                                                                                [("_", ctypes.c_byte * self.off), ("v", self.typ)]}).v # type: ignore
-    setattr(cls, self.name, cf)
+    else: cf = type(name, (ctypes.Structure,), {"_layout_": "ms", "_pack_": 1, "_fields_": [(str(i), ctypes.c_byte*0) for i in range(self.idx)] +
+                                                                                          [("_", ctypes.c_byte * self.off), ("v", self.typ)]}).v # type: ignore[attr-defined]
+    setattr(cls, name, cf)
     return cf
 
   def __get__(self, obj, objtype=None): return self._resolve(objtype).__get__(obj, objtype) if objtype else self
@@ -86,7 +89,7 @@ class Field:
 
 @functools.cache
 def init_c_struct_t(sz:int, fields: tuple[tuple, ...]):
-  (CStruct:=type("CStruct", (Struct,), {'_fields_': [('_mem_', ctypes.c_byte * sz)]})).register_fields(fields) # type: ignore
+  (CStruct:=type("CStruct", (Struct,), {'_fields_': [('_mem_', ctypes.c_byte * sz)]})).register_fields(fields) # type: ignore[attr-defined]
   return CStruct
 def init_c_var(ty, creat_cb): return (creat_cb(v:=ty()), v)[1]
 

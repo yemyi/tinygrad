@@ -6,7 +6,7 @@
 #   lds - local data share
 #   scratch - per-lane scratch memory
 import ctypes, functools, itertools, re, platform, subprocess, tempfile, traceback
-from typing import Callable
+from typing import Callable, cast
 
 # Set/restore DAZ+FTZ (denormals-are-zero + flush-to-zero) to match RDNA3 default float mode
 # x86: MXCSR bits DAZ(6)+FTZ(15), ARM64: FPCR bit FZ(24)
@@ -625,13 +625,13 @@ def _compile_sopp(inst: ir3.SOPP | ir4.SOPP, ctx: _Ctx) -> UOp:
       if dest.startswith('PC') and val.op is Ops.WHERE: ctx.branch_cond = val.src[0]
   return UOp.sink()
 
-def _compile_smem(inst: ir3.SMEM | ir4.SMEM, ctx: _Ctx) -> UOp:
+def _compile_smem(inst: ir3.SMEM | ir4.SMEM | irc.SMEM, ctx: _Ctx) -> UOp:
   # Dynamic sbase field (bits 5:0) - SGPR pair, field value * 2 = register offset
   sbase = ctx.inst_field(type(inst).sbase) * _c(2)
   # Dynamic sdata field (bits 12:6) - destination SGPR
   sdata_reg = ctx.inst_field(type(inst).sdata)
   # RDNA4 uses 'ioffset', RDNA3 uses 'offset' - use type(inst) to get correct field
-  offset_field = type(inst).ioffset if hasattr(type(inst), 'ioffset') else type(inst).offset  # type: ignore[union-attr]
+  offset_field = getattr(type(inst), 'ioffset' if hasattr(type(inst), 'ioffset') else 'offset')
   offset = ctx.inst_field_signed(offset_field)  # signed immediate
   # Dynamic soffset field - SGPR for additional offset (NULL=124 reads as 0, CDNA soffset_en=0 means no soffset)
   soffset_val = _c(0).cast(dtypes.uint64)
@@ -650,6 +650,7 @@ def _compile_sop(inst: ir3.SOP1|ir3.SOP2|ir3.SOPC|ir3.SOPK|ir4.SOP1|ir4.SOP2|ir4
   bits = inst.canonical_op_bits
   literal = ctx.optional_field(inst, 'literal')
 
+  srcs: dict[str, UOp|int]
   if isinstance(inst, (ir3.SOPK, ir4.SOPK, irc.SOPK)):
     sdst_off = ctx.inst_field(type(inst).sdst)
     simm16 = ctx.inst_field(type(inst).simm16)
@@ -661,7 +662,7 @@ def _compile_sop(inst: ir3.SOP1|ir3.SOP2|ir3.SOPC|ir3.SOPK|ir4.SOP1|ir4.SOP2|ir4
     if isinstance(inst, ir4.SOPK): s0 = simm16
     elif isinstance(inst, irc.SOPK) and 'CMPK' not in op_name and 'SETREG' not in op_name: s0 = simm16_sext
     else: s0 = ctx.rsgpr_dyn(sdst_off)
-    srcs: dict[str, UOp|int] = {'S0': s0, 'S1': simm16_sext, 'SIMM16': simm16_sext, 'D0': ctx.rsgpr_dyn(sdst_off)}
+    srcs = {'S0': s0, 'S1': simm16_sext, 'SIMM16': simm16_sext, 'D0': ctx.rsgpr_dyn(sdst_off)}
     dst_off, dst_size = sdst_off, 1
   elif isinstance(inst, (ir3.SOP1, ir4.SOP1, irc.SOP1)):
     if isinstance(inst, ir4.SOP1) and inst.op in _BARRIER_SOP1_OPS: return UOp.sink()
@@ -802,17 +803,19 @@ def _compile_sdwa(inst: irc.VOP1_SDWA | irc.VOP2_SDWA | irc.VOP2_SDWA_SDST | irc
   vdst_reg = ctx.inst_field(type(inst).vdst)  # type: ignore[union-attr]
   s0_raw = ctx.rsgpr_dyn(vsrc0_reg) if inst.s0 else ctx.rvgpr_dyn(vsrc0_reg, lane)
   s0 = _sdwa_select(s0_raw, src0_sel, src0_sext)
+  srcs: dict[str, UOp|int]
   if isinstance(inst, (irc.VOP2_SDWA, irc.VOP2_SDWA_SDST)):
     s1_raw = ctx.rsgpr_dyn(vsrc1_reg) if inst.s1 else ctx.rvgpr_dyn(vsrc1_reg, lane)
     s1 = _sdwa_select(s1_raw, src1_sel, src1_sext)
-    srcs:dict[str, UOp | int] = {'S0': s0, 'S1': s1, 'D0': ctx.rvgpr_dyn(vdst_reg, lane)}
+    srcs = {'S0': s0, 'S1': s1, 'D0': ctx.rvgpr_dyn(vdst_reg, lane)}
   else:
     srcs = {'S0': s0}
   # dst_sel and dst_unused
   has_dst_sel = hasattr(type(inst), 'dst_sel')
   if has_dst_sel:
-    dst_sel = ctx.inst_field(type(inst).dst_sel)  # type: ignore[union-attr]
-    dst_unused = ctx.inst_field(type(inst).dst_unused)  # type: ignore[union-attr]
+    dst_type = cast(type[irc.VOP1_SDWA|irc.VOP2_SDWA], type(inst))
+    dst_sel = ctx.inst_field(dst_type.dst_sel)
+    dst_unused = ctx.inst_field(dst_type.dst_unused)
   srcs.update(ctx.base_srcs(exec_mask, lane), VCC=ctx.rmask(_c(VCC_LO.offset)), VDST=vdst_reg)
   _, assigns = parse_pcode(pcode, srcs)
   stores = []
@@ -906,7 +909,7 @@ def _compile_vopc(inst: ir3.VOPC|ir3.VOPC_DPP16|ir3.VOP3|ir4.VOPC|ir4.VOPC_DPP16
   # Handle both VOPC (vsrc1) and VOP3 (src1) instruction formats - read operands dynamically
   src0_off = ctx.inst_field(type(inst).src0)
   if is_vopc:
-    vsrc1_off = ctx.inst_field(type(inst).vsrc1)  # type: ignore[union-attr]
+    vsrc1_off = ctx.inst_field(cast(type[ir3.VOPC|ir4.VOPC|irc.VOPC], type(inst)).vsrc1)
     # For 16-bit ops, vsrc1 >= 128 means hi-half of v[vsrc1-128]
     if bits['s0'] == 16 and not isinstance(inst, irc.VOPC):
       vsrc1_hi = vsrc1_off >= _c(128)
@@ -915,8 +918,9 @@ def _compile_vopc(inst: ir3.VOPC|ir3.VOPC_DPP16|ir3.VOP3|ir4.VOPC|ir4.VOPC_DPP16
       vsrc1_hi = False
       src1_off = _c(256) + vsrc1_off
   else:
-    src1_off = ctx.inst_field(type(inst).src1)  # type: ignore[union-attr]
-    dst_off = ctx.inst_field(type(inst).vdst)  # type: ignore[union-attr]
+    vop3 = cast(type[ir3.VOP3|ir4.VOP3|irc.VOP3], type(inst))
+    src1_off = ctx.inst_field(vop3.src1)
+    dst_off = ctx.inst_field(vop3.vdst)
     vsrc1_hi = False
   literal = ctx.optional_field(inst, 'literal')
 
@@ -1442,9 +1446,10 @@ def _compile_mem_op(inst: ir3.DS|ir3.FLAT|ir3.GLOBAL|ir3.SCRATCH|ir4.DS|ir4.VFLA
   exec_mask, op_name = ctx.rexec(), _op_name(inst)
   if op_name in ('GLOBAL_LOAD_TR_B128', 'GLOBAL_LOAD_TR_B64'):
     # RDNA4 transpose loads ignore EXEC (whole-wave mode): all lanes participate in reading and writing.
-    addr_reg, vdst_reg = ctx.inst_field(type(inst).vaddr), ctx.inst_field(type(inst).vdst)  # type: ignore[union-attr]
+    vglobal = cast(type[ir4.VGLOBAL], type(inst))
+    addr_reg, vdst_reg = ctx.inst_field(vglobal.vaddr), ctx.inst_field(vglobal.vdst)
     saddr_reg = ctx.optional_field(inst, 'saddr')
-    offset64 = ctx.inst_field_signed(type(inst).ioffset).cast(dtypes.uint64)  # type: ignore[union-attr]
+    offset64 = ctx.inst_field_signed(vglobal.ioffset).cast(dtypes.uint64)
     use_saddr = (saddr_reg < _c(124)) if saddr_reg is not None else UOp.const(False)
     saddr_base = _u64(ctx.rsgpr_dyn(saddr_reg), ctx.rsgpr_dyn(saddr_reg + _c(1))) if saddr_reg is not None else _c(0, dtypes.uint64)
     mem_u8, full_exec = ctx.vmem.bitcast(dtypes.uint8), _c((1 << ctx.wave_size) - 1, exec_mask.dtype)

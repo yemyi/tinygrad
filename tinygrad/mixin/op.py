@@ -1,6 +1,6 @@
 from __future__ import annotations
 import functools, itertools, math, string
-from typing import TYPE_CHECKING, Any, Callable, Self, Sequence, Literal, get_args
+from typing import TYPE_CHECKING, Any, Callable, Self, Sequence, Literal, get_args, cast
 from tinygrad.mixin.elementwise import ElementwiseMixin
 from tinygrad.mixin.movement import MovementMixin
 from tinygrad.mixin.reduce import ReduceMixin
@@ -29,7 +29,7 @@ class OpMixin(ElementwiseMixin, ReduceMixin):
     ```
     """
     assert self.numel() == 1, "must have one element for item"
-    return self.reshape(()).tolist()  # type: ignore[return-value]
+    return cast(PyConst, self.reshape(()).tolist())
 
   # NOTE: list[Any] because return type is recursive (list[list[...]] for higher dimensions)
   def tolist(self) -> PyConst|list[Any]:
@@ -340,7 +340,8 @@ class OpMixin(ElementwiseMixin, ReduceMixin):
     # shrink after for negative pads (reflection/replication must see full data first)
     return X.shrink(tuple((-min(pB,0), min(pA+s,s)) for (pB,pA),s in zip(pX, X.shape)))
 
-  def pad(self, padding:Sequence[sint]|Sequence[tuple[sint, sint]|None], mode:str="constant", value:ConstType=0.0) -> Self:
+  def pad(self, padding:Sequence[sint]|Sequence[tuple[sint, sint]|None],  # ty: ignore[lost-keyword-for-regular-parameter]
+          mode:str="constant", value:ConstType=0.0) -> Self:
     """
     Returns a tensor with padding applied based on the input `padding`.
 
@@ -377,7 +378,7 @@ class OpMixin(ElementwiseMixin, ReduceMixin):
     if not any(isinstance(p, (tuple, type(None))) for p in padding):
       if len(padding)%2 != 0: raise ValueError("Flat padding must have even number of pads")
       pX = ((0,0),)*(self.ndim - len(padding)//2) + flat_to_grouped(padding)  # type: ignore[arg-type]
-    else: pX = tuple((0,0) if p is None else p for p in padding)  # type: ignore[misc]
+    else: pX = tuple((0,0) if p is None else p for p in cast("Sequence[tuple[sint, sint]|None]", padding))
     if len(pX) != self.ndim: raise ValueError(f"padding length is improper, {padding=} {self.ndim=}")
     # dispatch
     if mode == "constant": return self._pad_constant(pX, value)
@@ -910,7 +911,7 @@ class OpMixin(ElementwiseMixin, ReduceMixin):
     axis = self._resolve_dim(axis)
     m = self.eq(self.max(axis=axis, keepdim=True))
     idx = m * self.arange(self.shape[axis], 0, -1).reshape(self.shape[axis], *[1]*(self.ndim-axis-1))
-    return (self.shape[axis] - idx.max(axis=axis, keepdim=keepdim)).cast(dtypes.int32)
+    return cast(Self, (self.shape[axis] - idx.max(axis=axis, keepdim=keepdim)).cast(dtypes.int32))
 
   def argmin(self, axis=None, keepdim=False) -> Self:
     """

@@ -169,10 +169,11 @@ class NVDriver(VirtDriver):
       params.numClasses = len(classes)
       if struct.cmd == nv_gpu.NV0080_CTRL_CMD_GPU_GET_CLASSLIST:
         if params.classList and params.numClasses > 0:
-          clslist = to_mv(params.classList, params.numClasses * 4).cast('I')
+          clslist = to_mv(cast(int, params.classList), params.numClasses * 4).cast('I')
           for i,c in enumerate(classes): clslist[i] = c
         else: params.numClasses = len(classes)
       else:
+        params = cast(nv_gpu.NV0080_CTRL_GPU_GET_CLASSLIST_V2_PARAMS, params)
         for i,c in enumerate(classes): params.classList[i] = c
     elif struct.cmd == nv_gpu.NV2080_CTRL_CMD_GR_GET_INFO:
       info = {nv_gpu.NV2080_CTRL_GR_INFO_INDEX_SM_VERSION: nv_gpu.NV2080_CTRL_GR_INFO_SM_VERSION_5_0,
@@ -183,7 +184,7 @@ class NVDriver(VirtDriver):
       }
 
       params = nv_gpu.NV2080_CTRL_GR_GET_INFO_PARAMS.from_address(params_ptr)
-      reqlist = (nv_gpu.NV2080_CTRL_GR_INFO * params.grInfoListSize).from_address(params.grInfoList)
+      reqlist = (nv_gpu.NV2080_CTRL_GR_INFO * params.grInfoListSize).from_address(cast(int, params.grInfoList))
       for i in range(params.grInfoListSize): reqlist[i].data = info[reqlist[i].index]
     elif struct.cmd == nv_gpu.NV2080_CTRL_CMD_GPU_GET_GID_INFO:
       assert struct.hObject in self.object_by_handle and isinstance(self.object_by_handle[struct.hObject], NVSubDevice)
@@ -211,7 +212,7 @@ class NVDriver(VirtDriver):
       params.mmuFaultInfoList[0].accessType = 1
     elif struct.cmd == nv_gpu.NV0000_CTRL_CMD_SYSTEM_GET_BUILD_VERSION_V2:
       params = nv_gpu.NV0000_CTRL_SYSTEM_GET_BUILD_VERSION_V2_PARAMS.from_address(params_ptr)
-      params.driverVersionBuffer = b"570.00.00\0"
+      params.driverVersionBuffer = b"570.00.00\0"  # ty: ignore[invalid-assignment]
     elif struct.cmd == nv_gpu.NV2080_CTRL_CMD_GR_GET_TPC_MASK:
       params = nv_gpu.NV2080_CTRL_GR_GET_TPC_MASK_PARAMS.from_address(params_ptr)
       params.tpcMask = 0x1  # one TPC

@@ -3,10 +3,10 @@ from __future__ import annotations
 import time, functools, sys, inspect, pathlib, hashlib, weakref
 from dataclasses import dataclass, field, replace
 from typing import Callable, cast, ParamSpec, TypeVar, TYPE_CHECKING
-if TYPE_CHECKING: import numpy
+if TYPE_CHECKING: import numpy as np
 from tinygrad.dtype import DType, DTypeLike, dtypes, ConstType, least_upper_dtype, to_dtype, _from_np_dtype, _to_np_dtype, PyConst, AddrSpace
 from tinygrad.helpers import all_int, getenv, fetch, PROFILE, TracingKey, is_numpy_ndarray, prod, canonicalize_device_name, VALIDATE_WITH_CPU
-from tinygrad.helpers import Context, cpu_profile, disable_gc, VIZ, CAPTURING, is_disk_device, canonicalize_device
+from tinygrad.helpers import Context, cpu_profile, disable_gc, VIZ, CAPTURING, is_disk_device, canonicalize_device, NamedCallable
 from tinygrad.uop.ops import UOp, Ops, Variable, ConstLike, PatternMatcher, UPat, GroupOp, graph_rewrite, rewrite_group, pm_drop_after
 from tinygrad.uop.ops import KernelInfo, AxisType
 from tinygrad.mixin import Mixin
@@ -72,7 +72,7 @@ def _tensor_holds(u:UOp) -> bool: return any((t:=tref()) is not None and t.uop i
 
 # **** Tensor helper functions ****
 
-def _fromnp(x: 'numpy.ndarray') -> UOp:
+def _fromnp(x: 'np.ndarray') -> UOp:
   x = x.astype(x.dtype.newbyteorder("="), copy=False)
   ret = UOp.new_buffer("NPY", x.size, _from_np_dtype(x.dtype))
   # fake realize
@@ -92,7 +92,7 @@ class Tensor(Mixin):
   """
   __slots__ = "uop", "is_param", "grad"
 
-  def __init__(self, data:ConstType|bytes|list|tuple|UOp|'numpy.ndarray'|pathlib.Path|None,
+  def __init__(self, data:ConstType|bytes|list|tuple|UOp|'np.ndarray'|pathlib.Path|None,
                device:str|tuple|list|None=None, dtype:DTypeLike|None=None):
     if device is None:
       if isinstance(data, pathlib.Path): device = f"DISK:{data.resolve()}"  # keep it on the disk if device is None
@@ -353,7 +353,8 @@ class Tensor(Mixin):
     ```
     """
     if self.dtype in dtypes.weaks: return self.cast(self.commit_dtype()).data()
-    if 0 in self.shape: return memoryview(bytearray(0)).cast(self.dtype.fmt)  # type: ignore[arg-type,return-value]
+    if 0 in self.shape:
+      return memoryview(bytearray(0)).cast(self.dtype.fmt)  # type: ignore[arg-type,return-value]  # ty: ignore[no-matching-overload]
     assert all_int(self.shape), f"no data if shape is symbolic, {self.shape=}"
     buf = self._buffer()
     fmt = self.dtype.fmt
@@ -361,7 +362,7 @@ class Tensor(Mixin):
     assert fmt != "e" or sys.version_info >= (3, 12)
     return buf.as_memoryview().cast(fmt, self.shape)  # type: ignore[arg-type,return-value]
 
-  def numpy(self) -> 'numpy.ndarray':
+  def numpy(self) -> 'np.ndarray':
     """
     Returns the value of this tensor as a `numpy.ndarray`.
 
@@ -579,7 +580,7 @@ class Tensor(Mixin):
   def __irshift__(self, x:Tensor|int) -> Tensor: return self.assign(self.rshift(x))
   def __imatmul__(self, x:Tensor) -> Tensor: return self.assign(self.matmul(x))
 
-  def __eq__(self, x) -> Tensor: return self.eq(x)                      # type: ignore[override]
+  def __eq__(self, x) -> Tensor: return self.eq(x)  # type: ignore[override]  # ty: ignore[incompatible-method-override]
 
   # ***** encoding/decoding ops *****
 
@@ -599,7 +600,7 @@ class Tensor(Mixin):
 P = ParamSpec("P")
 T = TypeVar("T")
 
-def _profile_wrapper(fn: Callable[P, T]) -> Callable[P, T]:
+def _profile_wrapper(fn: NamedCallable[P, T]) -> Callable[P, T]:
   @functools.wraps(fn)
   def _wrapper(*args: P.args, **kwargs: P.kwargs) -> T:
     if not PROFILE: return fn(*args, **kwargs)

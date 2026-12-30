@@ -1,4 +1,5 @@
 import ctypes, itertools, re, functools, os, keyword
+from typing import cast
 import tinygrad.runtime.autogen.libclang as clang # use REGEN=1 to regenerate libclang bindings
 
 def unwrap_cursor(c: clang.CXCursor) -> clang.CXCursor:
@@ -72,7 +73,7 @@ def loc_line(loc: clang.CXSourceLocation) -> int: return gel(loc)['line']
 def readext(f, fst, snd=None):
   with open(f, "r") as f: # reopening this every time is dumb...
     f.seek(start:=loc_off(clang.clang_getRangeStart(fst) if isinstance(fst, clang.CXSourceRange) else fst))
-    return f.read(loc_off(clang.clang_getRangeEnd(fst) if isinstance(fst, clang.CXSourceRange) else snd)-start)
+    return f.read(loc_off(clang.clang_getRangeEnd(fst) if isinstance(fst, clang.CXSourceRange) else cast(clang.CXSourceLocation, snd))-start)
 def attrs(c): return list(filter(lambda k: k >= 400 and k < 500, map(lambda c: c.kind, children(c))))
 
 def protocols(t): yield from (clang.clang_Type_getObjCProtocolDecl(t, i) for i in range(clang.clang_Type_getNumObjCProtocolRefs(t)))
@@ -100,7 +101,9 @@ def normalize(a): return ("_" + n if keyword.iskeyword(n:=nm(a)) else n)
 
 def gen(name, files, dll="", args=[], prolog=[], rules=[], epilog=[], recsym=False, errno=False, anon_names={}, types={}, macros=True, paths=[],
         patterns=[]):
-  extras, lines, anoncnt, types, objc, fns = [], [], itertools.count().__next__, {k:(v,True) for k,v in types.items()}, False, set()
+  extras, lines, anoncnt, objc, fns = [], [], itertools.count().__next__, False, set()
+  # A record also stores the index of its declaration in lines.
+  types = cast(dict[str, tuple[str, bool]|tuple[str, bool, int]], {k:(v,True) for k,v in types.items()})
 
   # ctypes automatically "unboxes" simple types
   def typehint(ty) -> str:
@@ -133,7 +136,7 @@ def gen(name, files, dll="", args=[], prolog=[], rules=[], epilog=[], recsym=Fal
         if (_nm:=re.sub(r"^const ", "", nm(t))) in types and types[_nm][1]: return types[_nm][0]
 
         # check if previously declared
-        if _nm in types: types[_nm] = (tnm:=types[_nm][0]), types[_nm][1] or len(fields(t)) != 0, (ln:=types[_nm][2])
+        if _nm in types: types[_nm] = (tnm:=types[_nm][0]), types[_nm][1] or len(fields(t)) != 0, (ln:=cast(tuple[str, bool, int], types[_nm])[2])
         else:
           real_nm = ((suggested_name or (f"_anon{'struct' if decl.kind==clang.CXCursor_StructDecl else 'union'}{anoncnt()}"))
                      if clang.clang_Cursor_isAnonymous(decl) else _nm)

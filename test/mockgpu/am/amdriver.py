@@ -1,6 +1,6 @@
 from __future__ import annotations
 import array, mmap, functools, os, struct
-from typing import Iterator
+from typing import Iterator, cast
 from tinygrad.device import Buffer, BufferSpec, host_of
 from tinygrad.runtime.autogen import libc
 from test.mockgpu.driver import VirtDriver, VirtFileDesc, TextFileDesc, DirFileDesc, VirtFile
@@ -40,7 +40,7 @@ class PCIBarFileDesc(VirtFileDesc):
   def mmap(self, start, sz, prot, flags, fd, off):
     addr = libc.mmap(start, sz, prot, flags, self.memfd, off)
     if self.driver is not None:
-      self.driver.track_address(addr, addr + sz, lambda mv, idx: None, lambda mv, idx: self.driver._emulate_execute())
+      self.driver.track_address(addr, addr + sz, lambda mv, idx: None, lambda mv, idx: cast(AMDriver, self.driver)._emulate_execute())
     return addr
 
 class PCIMMIOBarFileDesc(VirtFileDesc):

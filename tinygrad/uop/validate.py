@@ -1,4 +1,4 @@
-from typing import Callable
+from typing import Callable, cast
 from tinygrad.uop.ops import PatternMatcher, UPat, GroupOp, Ops, UOp, python_alu, range_str
 from tinygrad.dtype import dtypes, Invalid
 from tinygrad.helpers import cpu_profile
@@ -14,10 +14,10 @@ def z3_floordiv(a:z3.ArithRef, b:z3.ArithRef) -> z3.ArithRef: return z3.If(b > 0
 # int bitops with a NOT or power-of-two mask constant are arithmetic in two's complement (z3 % is euclidean):
 # x ^ -1 = -(x+1), x & (2^k-1) = x % 2^k, x & -(2^k) = x - x % 2^k
 # the rest are bit-blasted through the narrowest BV that fits both sides (BV ops get exponentially slower with width)
-def z3_bitop(x:UOp, a:z3.ExprRef, b:z3.ExprRef) -> z3.ExprRef:
+def z3_bitop(x:UOp, a:z3.ArithRef|z3.BoolRef, b:z3.ArithRef|z3.BoolRef) -> z3.ExprRef:
   op = python_alu[x.op]
   if isinstance(a, z3.BoolRef): return op(a, b)
-  if isinstance(a, z3.IntNumRef): a, b = b, a
+  if isinstance(a, z3.IntNumRef): a, b = cast(z3.ArithRef, b), a
   if isinstance(b, z3.IntNumRef):
     if x.op is Ops.XOR and b.as_long() == -1: return -(a+1)
     if x.op is Ops.AND and (m:=b.as_long()+1) > 0 and m&(m-1) == 0: return a%m
@@ -26,7 +26,7 @@ def z3_bitop(x:UOp, a:z3.ExprRef, b:z3.ExprRef) -> z3.ExprRef:
   return z3.BV2Int(op(z3.Int2BV(a, w), z3.Int2BV(b, w)), is_signed=True)
 
 # Factor out the minimum count, then shift by its varying bits. Constant counts need no stages.
-def z3_shift(x:UOp, a:z3.ExprRef, b:z3.ExprRef) -> z3.ExprRef:
+def z3_shift(x:UOp, a:z3.ArithRef, b:z3.ArithRef) -> z3.ExprRef:
   lo = max(0, int(x.src[1].vmin))
   a = a / (1 << lo) if x.op is Ops.SHR else a * (1 << lo)
   for i in range(max(0, int(x.src[1].vmax)-lo).bit_length()):
@@ -40,7 +40,7 @@ z3_alu: dict[Ops, Callable[..., z3.ExprRef]] = {Ops.TRUNCMOD: lambda _,a,b: a-z3
   Ops.WHERE: lambda _,c,a,b: z3.If(c,a,b), Ops.MAX: lambda _,a,b: z3.If(a<b, b, a),
   Ops.AND: z3_bitop, Ops.OR: z3_bitop, Ops.XOR: z3_bitop, Ops.SHL: z3_shift, Ops.SHR: z3_shift}
 
-def create_bounded(name:str, vmin:int|z3.ArithRef, vmax:int|z3.ArithRef, solver:z3.Solver) -> z3.ArithRef:
+def create_bounded(name:str, vmin:float|z3.ArithRef, vmax:float|z3.ArithRef, solver:z3.Solver) -> z3.ArithRef:
   solver.add((vmin <= (s:=z3.Int(name, ctx=solver.ctx)))&(s <= vmax))
   return s
 def create_var(x:UOp, ctx:tuple[z3.Solver, dict[UOp, z3.ExprRef]]) -> z3.ExprRef:
@@ -89,6 +89,7 @@ def uops_to_z3(solver:z3.Solver, *uops: UOp) -> list[z3.ExprRef]:
 def validate_index_with_z3(sz:int, idx:UOp, gate:UOp) -> bool:
   solver = z3.Solver(ctx=z3.Context())
   z3_idx, z3_mask = uops_to_z3(solver, idx, gate)
+  z3_idx = cast(z3.ArithRef, z3_idx)
   solver.add(z3_mask)
   with cpu_profile("validate index with z3", "TINY"):
     match solver.check((z3_idx<0)|(sz<=z3_idx)):

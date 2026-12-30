@@ -2,6 +2,7 @@
 from __future__ import annotations
 import ctypes, struct
 from dataclasses import replace
+from typing import cast
 from tinygrad.device import Buffer, Compiled, Device, HostAllocator
 from tinygrad.dtype import dtypes
 from tinygrad.helpers import mv_address, to_name
@@ -12,10 +13,11 @@ from tinygrad.runtime.autogen import libc
 from extra.rtnext.support.usb import ASM24_MEM_SEGS, SRAM_SIZE, HALF, GO, USBMMIOInterface
 from test.mockgpu.am.amdriver import PCI_VENDOR, PCI_DEVICE
 from test.mockgpu.mockgpu import mock_callback, hook_reg, kick_gpus
-from test.mockgpu.usb import _mock_usb_state as state
+from test.mockgpu.usb import MockASM24State, _mock_usb_state
 
 # *** the usb controller of rtnext: its programs run on the cpu
 
+state = cast(MockASM24State, _mock_usb_state)
 state.gpu.host_dma = False # rtnext maps what the gpu uses
 
 class ASM24Allocator(HostAllocator):
@@ -57,7 +59,8 @@ Compiled.pm_lower["ASM24"] = PatternMatcher([
 # *** copies: the kernels of rtnext wait for the host, which moves on when they call progress
 
 def copy_windows(out:bool, ptr:int, n:int):
-  sram, words = Compiled.link_bufs["asm24_sram"]._buf, (ctypes.c_uint32 * 2).from_address(Compiled.link_bufs["asm24_words"]._buf)
+  sram = cast(Buffer, Compiled.link_bufs["asm24_sram"])._buf
+  words = (ctypes.c_uint32 * 2).from_address(cast(Buffer, Compiled.link_bufs["asm24_words"])._buf)
   for i, off in enumerate(range(0, n, win:=SRAM_SIZE if out else HALF)):
     staged, size = sram + off % SRAM_SIZE, min(win, n - off)
     if not out: ctypes.memmove(staged, ptr + off, size)
@@ -71,7 +74,7 @@ def mockgpu_usb_copy(out:int, ptr:int, n:int):
   (mmu:=state.gpu.mmu).invalidate(state.gpu.mmio.gfx.get_pt_base(), state.gpu.mmio.gfx.get_va_base()) # a map needs no flush
   for va, (pa, size, is_sys) in mmu.tlb.items(): # kernels use the addresses of the gpu
     if is_sys: libc.mremap(pa, 0, size, libc.MREMAP_MAYMOVE | libc.MREMAP_FIXED, ctypes.c_void_p(va))
-libc.dll.mockgpu_usb_copy = mock_callback(mockgpu_usb_copy, argtypes=(ctypes.c_uint64,) * 3)
+setattr(libc.dll, "mockgpu_usb_copy", mock_callback(mockgpu_usb_copy, argtypes=(ctypes.c_uint64,) * 3))
 
 def usb_copy_submit(s:UOp, q:UOp, dst:UOp, src:UOp) -> UOp:
   host = dst if (out:=src.device == q.device) else src

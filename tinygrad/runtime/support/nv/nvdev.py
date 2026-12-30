@@ -1,4 +1,5 @@
 import time, functools, tinygrad.runtime.autogen.nv_regs
+from typing import cast
 from tinygrad.helpers import getenv, DEBUG, getbits, round_up
 from tinygrad.runtime.autogen import pci
 from tinygrad.runtime.support.memory import TLSFAllocator, MemoryManager, AddrSpace, MMIOInterface
@@ -8,7 +9,8 @@ from tinygrad.runtime.support.system import PCIDevice
 NV_DEBUG = getenv("NV_DEBUG", 0)
 
 class NVReg:
-  def __init__(self, nvdev, base, off, fields=None): self.nvdev, self.base, self.off, self.fields = nvdev, base, off, fields
+  def __init__(self, nvdev, base, off, fields=None):
+    self.nvdev, self.base, self.off, self.fields = nvdev, base, off, cast("dict[str, tuple[int, int]]", fields)
 
   def __getitem__(self, idx:int): return NVReg(self.nvdev, self.base, self.off(idx), fields=self.fields)
 

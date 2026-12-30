@@ -1,6 +1,6 @@
 # the cuda driver api in python: the runtime reaches it through function pointers, kernels run on gpuocelot
 import ctypes, re
-from typing import Any, Callable
+from typing import Any, Callable, cast
 from tinygrad.runtime.autogen import cuda
 from tinygrad.helpers import mv_address, round_up
 from test.mockgpu.helpers import ptx_run
@@ -38,7 +38,7 @@ def free(p) -> int:
 
 def run_kernel(func:int, args:int, size:int, gx:int, gy:int, gz:int, lx:int, ly:int, lz:int, smem:int) -> bool:
   src = ctypes.string_at(func).decode()
-  params = re.search(r"\.entry\s+\w+\s*\(([^)]*)\)", src).group(1) # type: ignore[union-attr]
+  params = cast(re.Match[str], re.search(r"\.entry\s+\w+\s*\(([^)]*)\)", src)).group(1)
   vals, off = [], 0
   for bits in re.findall(r"\.param\s+\.\w(\d+)", params): # the arguments at their natural alignment
     off = round_up(off, n:=int(bits) // 8)

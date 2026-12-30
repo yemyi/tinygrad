@@ -1,6 +1,7 @@
 from __future__ import annotations
 import os, mmap, array, functools, ctypes, ctypes.util, select, contextlib, dataclasses, sys, struct, socket, enum, itertools
 import fcntl
+from typing import cast
 from tinygrad.device import BufferStorage, Buffer, Device
 from tinygrad.helpers import round_up, getenv, OSX, temp, DEBUG, pluralize, DEV
 from tinygrad.runtime.autogen import libc, pci, vfio
@@ -22,9 +23,10 @@ class FileIOInterface:
     if hasattr(self, 'fd'): os.close(self.fd)
   def ioctl(self, request, arg): return fcntl.ioctl(self.fd, request, arg)
   def mmap(self, start, sz, prot, flags, offset): return FileIOInterface._mmap(start, sz, prot, flags, self.fd, offset)
-  def read(self, size=None, binary=False, offset=None):
-    if offset is not None: return os.pread(self.fd, size, offset)
-    with open(self.fd, "rb" if binary else "r", closefd=False) as file: return file.read(size)
+  def read(self, size:int|None=None, binary=False, offset=None):
+    if offset is not None: return os.pread(self.fd, cast(int, size), offset)
+    with open(self.fd, "rb" if binary else "r", closefd=False) as file:
+      return file.read(size)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
   def write(self, content, binary=False, offset=None):
     if offset is not None: return os.pwrite(self.fd, content, offset)
     with open(self.fd, "wb" if binary else "w", closefd=False) as file: file.write(content)
@@ -44,7 +46,7 @@ class FileIOInterface:
   @staticmethod
   def readlink(path): return os.readlink(path)
   @staticmethod
-  def eventfd(initval, flags=None): return FileIOInterface(fd=os.eventfd(initval, flags))
+  def eventfd(initval, flags=None): return FileIOInterface(fd=os.eventfd(initval, cast(int, flags)))
 
 MAP_FIXED, MAP_FIXED_NOREPLACE = 0x10, 0x100000
 MAP_LOCKED, MAP_POPULATE, MAP_NORESERVE = 0 if OSX else 0x2000, getattr(mmap, "MAP_POPULATE", 0 if OSX else 0x008000), 0x400
@@ -299,7 +301,7 @@ class USBPCIDevice(PCIDevice):
   def read_config(self, offset:int, size:int): return self.usb.pcie_cfg_req(offset, bus=4, dev=0, fn=0, size=size)
   def write_config(self, offset:int, value:int, size:int): self.usb.pcie_cfg_req(offset, bus=4, dev=0, fn=0, value=value, size=size)
 
-  def bar_info(self, bar_idx:int) -> tuple[int, int]: return self._bar_info[bar_idx]  # type: ignore[override]
+  def bar_info(self, bar_idx:int) -> tuple[int, int]: return self._bar_info[bar_idx]  # type: ignore[override]  # ty: ignore[incompatible-attribute-override]
   def bar_size(self, bar_idx:int) -> int: return self._bar_info[bar_idx][1]
   def map_bar(self, bar, off=0, size=None, fmt='B'):
     return USBMMIOInterface(self.usb, self.bar_info(bar)[0] + off, size or self.bar_info(bar)[1], fmt)
@@ -470,10 +472,11 @@ class RemotePCIDevice(PCIDevice):
   def _bar(self, bar:int) -> tuple[int, int, int]: # paddr, size, the node's address of the whole bar
     paddr, size, data = self.rpc(RemoteCmd.MAP_BAR, bar=bar, readout_size=8)
     return paddr, size, struct.unpack('<Q', data)[0]
-  def bar_info(self, bar_idx:int) -> tuple[int, int]: return self._bar(bar_idx)[:2]  # type: ignore[override]
+  def bar_info(self, bar_idx:int) -> tuple[int, int]: return self._bar(bar_idx)[:2]  # type: ignore[override]  # ty: ignore[incompatible-attribute-override]
   def bar_size(self, bar_idx:int) -> int: return self._bar(bar_idx)[1]
   def map_bar(self, bar:int, off:int=0, size:int|None=None, fmt='B') -> MMIOInterface:
     _, sz, host_va = self._bar(bar)
     return RemoteMMIOInterface(self, bar, host_va + off, size or (sz - off), fmt, off=off)
 
-if DEV.interface.startswith("MOCK"): from test.mockgpu.mockgpu import MockFileIOInterface as FileIOInterface  # noqa: F401 # pylint: disable=unused-import
+if DEV.interface.startswith("MOCK"):
+  from test.mockgpu.mockgpu import MockFileIOInterface as FileIOInterface  # ty: ignore[invalid-assignment]  # noqa: F401 # pylint: disable=unused-import

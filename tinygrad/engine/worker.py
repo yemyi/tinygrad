@@ -1,4 +1,4 @@
-import multiprocessing, multiprocessing.util, atexit, signal, sys, os, threading, contextlib, subprocess, importlib
+import multiprocessing, multiprocessing.util, atexit, signal, sys, os, threading, contextlib, subprocess, importlib.machinery
 from multiprocessing.context import SpawnContext, SpawnProcess
 from tinygrad.helpers import Context, getenv, PARALLEL
 
@@ -8,7 +8,8 @@ from tinygrad.helpers import Context, getenv, PARALLEL
 def _init_worker():
   Context(ALLOW_DEVICE_USAGE=0, VIZ=0, TRACK_MATCH_STATS=0).__enter__()
   signal.signal(signal.SIGINT, signal.SIG_IGN)
-  threading.Thread(target=lambda: (multiprocessing.parent_process().join(), os._exit(0)), daemon=True).start() # type: ignore[union-attr]
+  threading.Thread(target=lambda: (multiprocessing.parent_process().join(), os._exit(0)),  # type: ignore[union-attr]  # ty: ignore[missing-union-attribute]
+                   daemon=True).start()
 
 # spawn reimports the user's __main__ before _init_worker, replaying top-level code and potentially creating pools recursively.
 # A spec named "__main__" makes multiprocessing.spawn skip that import.
@@ -24,10 +25,10 @@ def _without_main():
     finally: main.__spec__ = saved
 
 # spawn execs with the live environ, other threads changing os.environ (pytest) can break it: https://github.com/python/cpython/issues/157613
-def _spawnv_passfds(path, args, passfds):
+def _spawnv_passfds(path, args, passfds) -> int:
   (p:=subprocess.Popen(args, executable=path, pass_fds=passfds, env=getattr(os.environ, "_data").copy())).returncode = 0 # multiprocessing reaps it
   return p.pid
-multiprocessing.util.spawnv_passfds = _spawnv_passfds
+multiprocessing.util.spawnv_passfds = _spawnv_passfds  # ty: ignore[invalid-assignment]
 
 class _WorkerProcess(SpawnProcess):
   @staticmethod

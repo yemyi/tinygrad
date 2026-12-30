@@ -3,7 +3,7 @@ from tinygrad.device import BufferStorage, Compiled, Allocator, BufferSpec, Prog
 from tinygrad.renderer import TinyELF
 from tinygrad.dtype import AddrSpace
 from tinygrad.renderer.wgsl import WGSLRenderer
-from tinygrad.helpers import round_up, suppress_finalizing, getenv, to_mv
+from tinygrad.helpers import round_up, suppress_finalizing, getenv, to_mv, NamedCallable
 from tinygrad.runtime.autogen import webgpu
 from tinygrad.runtime.support import c
 from typing import Callable
@@ -23,7 +23,7 @@ def buf_to_mv(buf:webgpu.WGPUBuffer) -> memoryview:
 # turns a webgpu function returning a future into python-synchronous function
 # the new function handles the status code and optional error message, returning the other callback arguments
 def synchronous(status_enum:dict[int, str], has_emsg:bool=False):
-  def wrap(fn:Callable[..., webgpu.WGPUFuture]) -> Callable:
+  def wrap(fn:NamedCallable[..., webgpu.WGPUFuture]) -> Callable:
     @functools.wraps(fn)
     def wrapper(*args):
       status, payload, emsg = 0, [], None

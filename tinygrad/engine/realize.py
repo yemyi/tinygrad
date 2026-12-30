@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import cast, Iterator, Any, Sequence
+from typing import cast, Iterator, Any, Sequence, Callable
 import decimal, struct
 from dataclasses import dataclass, field
 from tinygrad.helpers import colored, DEBUG, GlobalCounters, ansipad, Context, to_tuple, unwrap, dedup, pluralize, to_name
@@ -176,7 +176,7 @@ def resolve_extern(ctx:LinkCtx, b:UOp) -> UOp:
     return UOp.const(a.arg.val, b.dtype) if a.is_bound_var else a
 
   if (owned:=Compiled.link_bufs.get(b.arg.name)) is None: owned = Compiled.link_bufs[to_name(b.device, b.arg.name)]
-  if callable(owned): owned = owned(b)
+  if callable(owned): owned = cast(Callable[[UOp], Buffer|int], owned)(b)
   return UOp.const(owned, b.dtype) if isinstance(owned, int) else UOp.from_buffer(owned, b.dtype, host_of())
 
 def resolve_getaddr(ctx:LinkCtx, g:UOp) -> UOp|None:
@@ -217,7 +217,7 @@ pm_resolve_link = PatternMatcher([
   (UPat(Ops.AFTER, name="a"), resolve_after),
 ])
 
-@rewrite_group(lambda _,input_uops=None,ret=None: f"Link {pluralize('Kernel', len(ret.src))}")
+@rewrite_group(lambda _,input_uops=None,ret=None: f"Link {pluralize('Kernel', len(cast(UOp, ret).src))}")
 def link_linear(linear:UOp, input_uops:list[UOp]|None=None) -> UOp:
   # link opens the devices the linear uses, opening a device registers its link buffers and rules
   for d in devices_of(linear): Device[d]
@@ -239,8 +239,8 @@ def time_call(call:UOp, var_vals:dict[str, int]|None=None, timeout:int|None=None
   linear = link_linear(compile_linear(UOp(Ops.LINEAR, src=(call,)), beam=0, profile=True))
   while True:
     if clear_l2:
-      if hasattr(dev:=Device[call.device], 'invalidate_caches'): dev.invalidate_caches()
+      if hasattr(dev:=Device[call.device], 'invalidate_caches'): cast(Callable[[], None], dev.invalidate_caches)()
       else:
         from tinygrad.tensor import Tensor
         with Context(DEBUG=0, BEAM=0, CAPTURING=0, TRACK_MATCH_STATS=0): Tensor.ones(1024, 1024).contiguous().realize(do_update_stats=False)
-    yield max(map(unwrap, pm_exec.rewrite(c:=linear.src[0].without_after, ctx)[c.arg.hcq is not None:]))
+    yield max(map(unwrap, cast(list[float], pm_exec.rewrite(c:=linear.src[0].without_after, ctx))[c.arg.hcq is not None:]))

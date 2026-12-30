@@ -1,5 +1,5 @@
 import ctypes, struct, time, functools, itertools
-from typing import cast
+from typing import cast, Literal
 from tinygrad.runtime.autogen import libusb, libc
 from tinygrad.helpers import DEBUG, DEV, to_mv, round_up, ceildiv, to_tuple
 from tinygrad.dtype import dtypes, DType, AddrSpace
@@ -175,6 +175,7 @@ class CustomASM24Controller:
     self.usb.bulk_write(buf_padded)
 
 class USBMMIOInterface(MMIOInterface):
+  fmt:Literal["B", "H", "I", "Q"]
   def __init__(self, usb, addr, size, fmt, pcimem=True): # pylint: disable=super-init-not-called
     self.usb, self.addr, self.nbytes, self.fmt, self.el_sz, self.pcimem = usb, addr, size, fmt, struct.calcsize(fmt), pcimem
 

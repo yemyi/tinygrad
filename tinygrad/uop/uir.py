@@ -44,8 +44,8 @@ _arg_key = {Ops.CAST:"dtype", Ops.BITCAST:"dtype", Ops.COPY:"device", Ops.GETADD
             Ops.MSELECT:"index"}
 _skip_fields = {"buffer", "grad_fxn"}   # runtime objects
 
-_struct_args: dict[Ops, type] = {Ops.PARAM: ParamArg, Ops.REFPARAM: ParamArg, Ops.BUFFER: ParamArg, Ops.ALLOC: ParamArg, Ops.EXTERN: ParamArg,
-                                 Ops.SINK: KernelInfo, Ops.CALL: CallInfo, Ops.NATIVE: NativeInfo, Ops.STAGE: StageOpts, Ops.PROGRAM: ProgramInfo}
+_struct_args = {Ops.PARAM: ParamArg, Ops.REFPARAM: ParamArg, Ops.BUFFER: ParamArg, Ops.ALLOC: ParamArg, Ops.EXTERN: ParamArg,
+                Ops.SINK: KernelInfo, Ops.CALL: CallInfo, Ops.NATIVE: NativeInfo, Ops.STAGE: StageOpts, Ops.PROGRAM: ProgramInfo}
 
 def _inline(u:UOp) -> bool: return u.op is Ops.CONST or (u.op is Ops.STACK and all(s.op is Ops.CONST for s in u.src))
 
@@ -111,7 +111,7 @@ def render_uir(root:UOp|list[UOp], color:bool=True) -> str:
 
 # a token is a comment, an assignment '%name =', a key=, a %ref, a bracket, a quoted string, a `python object`, or a bare word
 _tokens = re.compile(r"""#[^\n]*|%\w+\s*=|\w+=|%\w+|[\[\](){}]|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`[^`]*`|[^\s\[\](){}#]+""", re.ASCII)
-_ops = {o.name.lower(): o for o in Ops}
+_ops: dict[str, Ops] = {o.name.lower(): o for o in Ops}
 _dtypes = {v.name: v for v in vars(type(dtypes)).values() if isinstance(v, DType)}
 _named_parse: dict[str, Callable[[str], Any]] = {"dtype": lambda v: _dtypes[v], "addrspace": lambda v: AddrSpace[v],
                                                   "axis": lambda v: AxisType[v], "op": lambda v: _ops[v]}

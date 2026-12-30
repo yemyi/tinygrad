@@ -139,10 +139,11 @@ def main():
       ct = re.sub(r"(\{%-?\s*)(end)?generation\b", lambda m: m[1] + ("endif" if m[2] else "if true"), ct)
       env = jinja2.Environment(trim_blocks=True, lstrip_blocks=True, extensions=['jinja2.ext.loopcontrols'])  # (for {% break %})
       env.filters['tojson'] = lambda obj, **kwargs: json.dumps(obj, **kwargs)  # jinja2's tojson escapes <>& for HTML safety
-      env.globals['raise_exception'] = lambda msg: (_ for _ in ()).throw(RuntimeError(msg))
-      env.globals['strftime_now'] = lambda fmt: time.strftime(fmt)
-      env.globals['bos_token'] = tok.decode([tok.bos_id]) if tok.bos_id is not None else ""
-      env.globals['eos_token'] = tok.decode([tok.eos_id])
+      template_globals:dict[str, Any] = env.globals
+      template_globals['raise_exception'] = lambda msg: (_ for _ in ()).throw(RuntimeError(msg))
+      template_globals['strftime_now'] = lambda fmt: time.strftime(fmt)
+      template_globals['bos_token'] = tok.decode([tok.bos_id]) if tok.bos_id is not None else ""
+      template_globals['eos_token'] = tok.decode([tok.eos_id])
       template = env.from_string(ct)
     except ImportError: print("warning: jinja2 is not installed, the model's chat template is disabled")
 

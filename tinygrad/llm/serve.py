@@ -128,7 +128,7 @@ class StreamRouter:
     if self.mode == "undecided": yield from self.route("", final)
 
 class Handler(VizHandler):
-  server: LLMServer
+  server: LLMServer  # ty: ignore[incompatible-mutable-override]
   def log_request(self, code='-', size='-'): pass
   def do_GET(self):
     if self.path == "/v1/models": self.send_data(json.dumps({"object":"list","data":[{"id":self.server.model_name,"object":"model"}]}).encode())

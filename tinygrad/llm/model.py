@@ -1,7 +1,7 @@
 from __future__ import annotations
 import copy, enum, functools, itertools, json, math, pathlib, re
 from dataclasses import dataclass, replace
-from typing import Any, Callable
+from typing import Any, Callable, cast
 from tinygrad import Tensor, nn, UOp, TinyJit, getenv, function, dtypes, Device
 from tinygrad.llm import ops
 from tinygrad.llm.gguf import gguf_parse, gguf_shard, GGUFPackedTable, _GGML_QUANT, find_packed
@@ -199,7 +199,7 @@ def _causal_mask(x:Tensor, start_pos:StartPos, window:int=0, causal:bool=True, k
 
 def clip_norm(x:Tensor, limit:float) -> Tensor: return x * (limit / x.square().sum(-1, keepdim=True).sqrt().maximum(limit))
 
-def permute_rope(w:Tensor, n_heads:int, rope_dim:int) -> Tensor:
+def permute_rope(w:Tensor, n_heads:int, rope_dim:int|UOp) -> Tensor:
   x = w.reshape(n_heads, w.shape[0]//n_heads, -1)
   prefix = x.shape[1]-rope_dim
   return x[:, :prefix].cat(x[:, prefix:].rearrange("n (h two) d -> n (two h) d", two=2), dim=1).reshape(w.shape)
@@ -838,6 +838,7 @@ class PLELayer:
     return Tensor((gated + conv[:, :T].reshape(gated.shape)).contiguous().uop.after(store))
 
 class Indexer:
+  cache_kg:Tensor
   def __init__(self, config:TransformerConfig, compressor:Compressor|None=None):
     self.idx, self.max_context, self.max_slots = (idx:=unwrap(config.indexer)), config.max_context, config.max_slots
     self.attn_q_b = Linear(config.q_lora_rank or config.dim, idx.n_heads * idx.head_dim, bias=False)
@@ -979,7 +980,7 @@ class MLATransformerBlock(FFNBlock):
     k = _cache_prefix(_update_cache(self.cache_k, k_store, start_pos, 2, cache_slots=cache_slots), start_pos, T, 2)
     v = k[..., :self.config.kv_lora_rank]
 
-    attn = q @ k.transpose(-1, -2) * ((self.config.yarn and self.config.yarn.mscale or 1.0) ** 2 / self.config.head_dim ** 0.5)
+    attn = q @ k.transpose(-1, -2) * ((cast(float|None, self.config.yarn and self.config.yarn.mscale) or 1.0) ** 2 / self.config.head_dim ** 0.5)
     mask = idx_mask if idx_mask is not None else _causal_mask(x, start_pos)
     if mask is not None: attn = attn + mask
     attn = attn.softmax(-1)
@@ -1400,8 +1401,9 @@ class Transformer(LLMRunner):
       ssm_layers = (tuple(kv[f'{arch}.attention.recurrent_layers'][:num_blocks]) if f'{arch}.attention.recurrent_layers' in kv else
                     tuple((i+1) % kv[f'{arch}.full_attention_interval'] != 0 for i in range(num_blocks)))
     elif kda:
-      ssm_layers = tuple(x == 0 for x in n_kv_heads)[:num_blocks]
-      n_kv_heads = max(n_kv_heads)
+      kv_heads_by_layer = cast(list[int], n_kv_heads)
+      ssm_layers = tuple(x == 0 for x in kv_heads_by_layer)[:num_blocks]
+      n_kv_heads = max(kv_heads_by_layer)
       ssm = SSMConfig(kv[f'{arch}.ssm.conv_kernel'], kv[f'{arch}.kda.head_dim'], n_heads, n_heads, n_heads*kv[f'{arch}.kda.head_dim'], kda=True,
                       gate_lower_bound=kv.get(f'{arch}.kda.gate_lower_bound'), full_rank=(arch in ('kimi-k3', 'bailingmoe3'), arch == 'bailingmoe3'))
       for i, is_ssm in enumerate(ssm_layers):
@@ -1411,8 +1413,9 @@ class Transformer(LLMRunner):
     if arch in ('qwen35', 'qwen35moe', 'glm4moe', 'gpt-oss'):
       state_dict = {k.replace('post_attention_norm', 'ffn_norm'):v for k,v in state_dict.items()}
     if arch == 'inkling2_loop':
-      assert len(set(n_heads)) == len(set(n_kv_heads)) == 1, "head counts that change per layer are not supported"
-      n_heads, n_kv_heads = n_heads[0], n_kv_heads[0]
+      kv_heads_by_layer = cast(list[int], n_kv_heads)
+      assert len(set(n_heads)) == len(set(kv_heads_by_layer)) == 1, "head counts that change per layer are not supported"
+      n_heads, n_kv_heads = n_heads[0], kv_heads_by_layer[0]
       state_dict = {re.sub(r'loop_(q|k|v|ffn)_ctrl_(\w+)', r'loop_ctrl.\2.\1', k).replace('loop_msg_query', 'loop_ctrl.msg_query')
                     .replace('_res_query', '_res_score'):v for k,v in state_dict.items()}
       # unused: blk.0's attention mixes one stream, the model has no weight for it

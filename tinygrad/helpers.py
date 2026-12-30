@@ -6,10 +6,18 @@ from collections import defaultdict
 import shutil, math, types, copyreg, inspect, importlib, decimal, itertools, difflib
 from dataclasses import dataclass, field, replace
 from typing import ClassVar, Iterable, Any, TypeVar, Callable, Sequence, TypeGuard, Iterator, Generic, Generator, overload, TYPE_CHECKING
+from typing import Protocol, ParamSpec
 if TYPE_CHECKING: import numpy
 
 T = TypeVar("T")
 U = TypeVar("U")
+P = ParamSpec("P")
+T_co = TypeVar("T_co", covariant=True)
+
+class NamedCallable(Protocol[P, T_co]):
+  __name__: str
+  def __call__(self, *args:P.args, **kwargs:P.kwargs) -> T_co: ...
+
 # NOTE: it returns int 1 if x is empty regardless of the type of x
 def prod(x:Iterable[T]) -> T|int: return functools.reduce(operator.mul, x, 1)
 
@@ -159,7 +167,11 @@ def polyN(x:T, p:list[float]) -> T: return functools.reduce(lambda acc,c: acc*x+
 @functools.cache
 def to_function_name(s:str): return ''.join([c if c in (string.ascii_letters+string.digits+'_') else f'{ord(c):02X}' for c in ansistrip(s)])
 @overload
-def getenv(key:str) -> int: ...
+def getenv(key:str, default:str) -> str: ...
+@overload
+def getenv(key:str, default:bool) -> bool: ...
+@overload
+def getenv(key:str, default:int=0) -> int: ...
 @overload
 def getenv(key:str, default:T) -> T: ...
 @functools.cache
@@ -338,8 +350,8 @@ class Profiling(contextlib.ContextDecorator):
       if self.fn: self.pr.dump_stats(self.fn)
       import pstats
       stats = pstats.Stats(self.pr).strip_dirs().sort_stats(self.sort)
-      for fcn in stats.fcn_list[0:int(len(stats.fcn_list)*self.frac)]:    # type: ignore[attr-defined]
-        (_primitive_calls, num_calls, tottime, cumtime, callers) = stats.stats[fcn]    # type: ignore[attr-defined]
+      for fcn in stats.fcn_list[0:int(len(stats.fcn_list)*self.frac)]:  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
+        (_primitive_calls, num_calls, tottime, cumtime, callers) = stats.stats[fcn]  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
         scallers = sorted(callers.items(), key=lambda x: -x[1][2])
         print(f"n:{num_calls:8d}  tm:{tottime*self.time_scale:7.2f}ms  tot:{cumtime*self.time_scale:7.2f}ms",
               colored(_format_fcn(fcn).ljust(50), "yellow"),
@@ -455,7 +467,7 @@ source_key = functools.cache(lambda: hashlib.sha256(repr(sorted((str(p), p.stat(
 def srccache_get(table:str, key:dict|str|int): return hit[-1] if (hit:=diskcache_get(table, key)) and hit[0] == source_key() else None
 def srccache_put(table:str, key:dict|str|int, val:Any): return diskcache_put(table, key, (source_key(), [*val.toposort(enter_calls=True)], val))[-1]
 
-def diskcache(func:Callable[..., T]):
+def diskcache(func:NamedCallable[..., T]):
   def wrapper(*args, **kwargs) -> T:
     table, key = f"cache_{func.__name__}", hashlib.sha256(pickle.dumps((args, kwargs))).hexdigest()
     if (ret:=diskcache_get(table, key)) is not None: return ret

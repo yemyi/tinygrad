@@ -2,9 +2,10 @@
 import ast, itertools, operator, re
 from typing import Any, Callable
 
-_BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.FloorDiv: operator.floordiv,
-           ast.Mod: operator.mod, ast.LShift: operator.lshift, ast.RShift: operator.rshift,
-           ast.BitAnd: operator.and_, ast.BitOr: operator.or_, ast.BitXor: operator.xor}
+_BINOPS: dict[type[ast.operator], Callable[[int, int], int]] = {
+  ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.FloorDiv: operator.floordiv,
+  ast.Mod: operator.mod, ast.LShift: operator.lshift, ast.RShift: operator.rshift,
+  ast.BitAnd: operator.and_, ast.BitOr: operator.or_, ast.BitXor: operator.xor}
 def _const_int(expr: str) -> int:
   """Evaluate a compile-time integer expression (integer literals and basic arithmetic only)."""
   def ev(node: ast.AST) -> int:

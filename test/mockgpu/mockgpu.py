@@ -152,14 +152,14 @@ class MockFileIOInterface(FileIOInterface):
       return tracked_fds[self.fd].mmap(start, sz, prot, flags, self.fd, offset)
     return libc.mmap(start, sz, prot, flags, self.fd, offset)
 
-  def read(self, size=None, binary=False, offset=None):
+  def read(self, size:int|None=None, binary=False, offset=None):
     if self.fd in tracked_fds:
       if offset is not None: tracked_fds[self.fd].seek(offset)
       return tracked_fds[self.fd].read_contents(size)
     if binary: raise NotImplementedError()
     with open(self.fd, "rb" if binary else "r", closefd=False) as file:
       if file.tell() >= os.fstat(self.fd).st_size: file.seek(0)
-      return file.read(size)
+      return file.read(size)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 
   def listdir(self):
     if self.fd in tracked_fds:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 from typing import Final, ClassVar, Callable, Literal, TYPE_CHECKING
-import math, struct, ctypes, functools
+import builtins, math, struct, ctypes, functools
 from dataclasses import dataclass, fields
 from tinygrad.helpers import getenv, DEFAULT_FLOAT, DEFAULT_INT
 from enum import IntEnum, auto
@@ -64,7 +64,9 @@ class DType(metaclass=DTypeMetaClass):
   def new(priority:int, bitsize:int, name:str, fmt:FmtStr|None): return DType(priority, bitsize, name, fmt)
   def __reduce__(self): return type(self), tuple(getattr(self, f.name) for f in fields(self))
   def __repr__(self): return f"dtypes.{self.name}"
-  def __lt__(self, o:DType): return (self.priority, self.bitsize, self.name, self.fmt) < (o.priority, o.bitsize, o.name, o.fmt)
+  def __lt__(self, o:DType):
+    # Built-in dtypes with the same name have the same format, including None.
+    return (self.priority, self.bitsize, self.name, self.fmt) < (o.priority, o.bitsize, o.name, o.fmt)  # ty: ignore[unsupported-operator]
   @functools.cached_property
   def min(self):
     if dtypes.is_int(self): return 0 if dtypes.is_unsigned(self) else -2**(self.bitsize-1)
@@ -93,15 +95,15 @@ class DType(metaclass=DTypeMetaClass):
 class DTypes:
   @staticmethod
   @functools.cache
-  def is_float(x: DType) -> bool: return x in (dtypes.floats + (dtypes.weakfloat,))
-  @staticmethod # static methods on top, or bool in the type info will refer to dtypes.bool
-  @functools.cache
-  def is_int(x: DType) -> bool: return x in dtypes.wints
+  def is_float(x: DType) -> builtins.bool: return x in (dtypes.floats + (dtypes.weakfloat,))
   @staticmethod
   @functools.cache
-  def is_unsigned(x: DType) -> bool: return x in dtypes.uints
+  def is_int(x: DType) -> builtins.bool: return x in dtypes.wints
   @staticmethod
-  def is_bool(x: DType) -> bool: return x == dtypes.bool
+  @functools.cache
+  def is_unsigned(x: DType) -> builtins.bool: return x in dtypes.uints
+  @staticmethod
+  def is_bool(x: DType) -> builtins.bool: return x == dtypes.bool
   @staticmethod
   def from_py(x) -> DType:
     # NOTE: isinstance(True, int) is True, so bool must be checked before int
@@ -116,7 +118,7 @@ class DTypes:
       return commit_int(min(ints), max(ints))
     raise RuntimeError(f"Could not infer dtype of {x} with type {type(x)}")
   @staticmethod
-  def finfo(dtype:DType) -> tuple[int, int]:
+  def finfo(dtype:DType) -> tuple[builtins.int, builtins.int]:
     """(exponent, mantissa)"""
     if not dtypes.is_float(dtype): raise ValueError(f"{dtype} is not a floating point type")
     return {dtypes.float16: (5, 10), dtypes.bfloat16: (8, 7), dtypes.float32: (8, 23), dtypes.float64: (11, 52),

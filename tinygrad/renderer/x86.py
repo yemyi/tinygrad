@@ -1,6 +1,7 @@
 # flake8: noqa: E702
 # allow semicolons to put multiple ops on one line
 import struct, functools, itertools
+from typing import cast
 from tinygrad.dtype import dtypes, DType, AddrSpace
 from tinygrad.uop import FastEnum, auto, Ops, GroupOp
 from tinygrad.uop.ops import UOp, UPat, PatternMatcher, promo_dtype
@@ -506,6 +507,8 @@ post_regalloc_matcher = PatternMatcher([
 
 # ***** X86 instruction encoding *****
 
+_Address = tuple[UOp, UOp|None, UOp|None, UOp|None]
+
 def encode(x:UOp, opc:int, reg:int|None=None, pp:int=0, sel:int=0, we:int=0) -> bytes|None:
   def _encode(reg_uop:UOp|None, rm_uop:UOp, idx_uop:UOp|None=None, disp_uop:UOp|None=None, scale_uop:UOp|None=None,
               vvvv_uop:UOp|None=None, imm_uop:UOp|None=None) -> bytes:
@@ -575,23 +578,22 @@ def encode(x:UOp, opc:int, reg:int|None=None, pp:int=0, sel:int=0, we:int=0) -> 
 
   # get the encoding structure of the uop
   # when a uop writes to memory it takes the form of a store, dtype is void, no definition
-  address:tuple[UOp|None, ...]
   src = x.src_without_body
   if x.body.arg.code in X86GroupOp.TwoAddress: src = src[1:]
   if x.body.arg.code in X86GroupOp.WriteMem:
-    if len(src) > 4: address, rest = src[:4], src[4:]
+    if len(src) > 4: address, rest = cast(_Address, src[:4]), src[4:]
     else: address, rest = (x, None, None, None), src
     imm_uop = rest[:1] if rest and is_imm(rest[0]) else (None,)
     return _encode(rest[0], *address, *(None, *rest[1:])) if reg is None else _encode(None, *address, *(None, *imm_uop))
 
   if x.body.arg.code in X86GroupOp.Rm1st:
-    if len(src) > 3: address, rest = src[:4], src[4:]
+    if len(src) > 3: address, rest = cast(_Address, src[:4]), src[4:]
     else: address, rest = (src[0], None, None, None), src[1:]
     imm_uop = rest[:1] if rest and is_imm(rest[0]) else (None,)
     return _encode(x, *address, *(None, *imm_uop)) if reg is None else _encode(None, *address, *(x if sel else None, *imm_uop))
 
   if x.body.arg.code in X86GroupOp.Rm2nd:
-    if len(src) > 4: address, rest = src[1:5], src[:1] + src[5:]
+    if len(src) > 4: address, rest = cast(_Address, src[1:5]), src[:1] + src[5:]
     else: address, rest = (src[1], None, None, None), src[:1] + src[2:]
     # cmp reg, rm doesn't define a new register
     return _encode(x, *address, *rest) if x.dtype is not dtypes.void else _encode(rest[0], *address)

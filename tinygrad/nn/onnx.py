@@ -845,7 +845,7 @@ def get_onnx_ops() -> dict[str, types.FunctionType|dict[OpSetId, types.FunctionT
 
     embedding_sum = wrd_embedding_res + pos_embedding_res
     if segment_embedding is not None: embedding_sum = embedding_sum + embedding(segment_ids, segment_embedding.shape[0], segment_embedding)
-    out = embedding_sum.layernorm(eps=epsilon) * gamma + beta
+    out = embedding_sum.layernorm(eps=epsilon) * cast(Tensor, gamma) + cast(Tensor, beta)
     return out, None, embedding_sum
   def MeanVarianceNormalization(x:Tensor, axes:Sequence[int]=(0,2,3)):
     return (x - x.mean(axes, keepdim=True)) / (x.std(axes, keepdim=True, correction=0) + 1e-9)

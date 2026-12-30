@@ -28,7 +28,7 @@ class ElementwiseMixin(CreationMixin):
   # great functions you get!
   def ufix(self, x: 'Self|ConstType|UOp') -> Self:
     # a python const or a bare UOp becomes Self, a Tensor (a mixin wrapping a UOp) passes through so it lifts self
-    return x if isinstance(x, ElementwiseMixin) and x._uop is not x else self.const(x)  # type: ignore[return-value]
+    return x if isinstance(x, ElementwiseMixin) and x._uop is not x else self.const(x)  # type: ignore[return-value]  # ty: ignore[invalid-explicit-return]
 
   def _broadcasted(self, y: 'Self|ConstType|UOp', reverse: bool = False) -> tuple[Self, Self]:
     y = self.ufix(y)
@@ -340,7 +340,7 @@ class ElementwiseMixin(CreationMixin):
   def eq(self, x: Self | ConstType) -> Self:
     return self._binop(Ops.CMPEQ, x, False)
 
-  def __ne__(self, x: Self | ConstType) -> Self:  # type: ignore[override]
+  def __ne__(self, x: Self | ConstType) -> Self:  # type: ignore[override]  # ty: ignore[incompatible-method-override]
     return self.ne(x)
 
   # NOTE: __eq__ isn't overridden, and means the same thing as is by default

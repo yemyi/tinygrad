@@ -102,7 +102,7 @@ class BitField:
   def __init__(self, hi: int, lo: int, default = 0):
     self.hi, self.lo, self.default, self.name, self.mask = hi, lo, default, None, (1 << (hi - lo + 1)) - 1
   def __set_name__(self, owner, name: str): self.name = name
-  def __eq__(self, other) -> 'FixedBitField':  # type: ignore[override]
+  def __eq__(self, other) -> 'FixedBitField':  # type: ignore[override]  # ty: ignore[incompatible-method-override]
     if isinstance(other, int): return FixedBitField(self.hi, self.lo, other)
     raise TypeError(f"BitField.__eq__ expects int, got {type(other).__name__}")
   def enum(self, enum_cls) -> 'EnumBitField': return EnumBitField(self.hi, self.lo, enum_cls)
@@ -276,7 +276,7 @@ class Inst:
     inherited = {}
     for base in reversed(cls.__mro__[1:]):
       if hasattr(base, '_fields'):
-        inherited.update(dict(base._fields))
+        inherited.update(dict(getattr(base, '_fields')))
     inherited.update({name: val for name, val in cls.__dict__.items() if isinstance(val, BitField)})
     cls._fields = list(inherited.items())
     cls._base_size = (max(f.hi for _, f in cls._fields) + 8) // 8
@@ -365,7 +365,7 @@ class Inst:
       bits['addr'] = 64 if saddr_val in (124, 125) else 32  # 124=NULL, 125=M0
     # MUBUF/MTBUF: vaddr size depends on offen/idxen (1 or 2 regs)
     if 'vaddr' in bits and hasattr(self, 'offen') and hasattr(self, 'idxen'):
-      bits['vaddr'] = max(1, self.offen + self.idxen) * 32
+      bits['vaddr'] = max(1, getattr(self, 'offen') + getattr(self, 'idxen')) * 32
     # F8F6F4 MFMA: CBSZ selects matrix A format, BLGP selects matrix B format
     # VGPRs: FP8/BF8(0,1)=8, FP6/BF6(2,3)=6, FP4(4)=4
     if 'f8f6f4' in getattr(self, 'op_name', '').lower():
@@ -450,7 +450,7 @@ class Inst:
 
   def __repr__(self):
     # collect (repr, is_default) pairs, strip trailing defaults so repr roundtrips with eval
-    name = self.op.name.lower() if hasattr(self, 'op') else type(self).__name__
+    name = getattr(self, 'op').name.lower() if hasattr(self, 'op') else type(self).__name__
     parts = [(repr(v := getattr(self, n)), v == f.default) for n, f in self._fields if n != 'op' and not isinstance(f, FixedBitField)]
     while parts and parts[-1][1]: parts.pop()
     return f"{name}({', '.join(p[0] for p in parts)})"

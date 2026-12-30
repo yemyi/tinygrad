@@ -7,6 +7,12 @@ repos:
         language: system
         always_run: true
         pass_filenames: false
+      - id: ty
+        name: ty
+        entry: ty check
+        language: system
+        always_run: true
+        pass_filenames: false
       - id: mypy
         name: mypy
         entry: python3 -m mypy

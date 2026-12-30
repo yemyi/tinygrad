@@ -1,5 +1,6 @@
 import functools, operator, tinygrad.runtime.autogen.am
 from dataclasses import dataclass
+from typing import Callable
 from tinygrad.helpers import getbits
 
 @dataclass
@@ -43,5 +44,5 @@ def import_pmc(arch:str) -> dict[str, tuple[str, int]]:
   # NOTE: precise arch for mi300+, generic for others, since rocm headers lack some archs
   return {k:x for k,v in pmc.counters.items() if (x:=v.get(arch if arch.startswith("gfx9") else arch[:5], None)) is not None}
 
-def import_asic_regs(prefix:str, version:tuple[int, int, int], cls=AMDReg) -> dict[str, AMDReg]:
+def import_asic_regs(prefix:str, version:tuple[int, int, int], cls:Callable[..., AMDReg]=AMDReg) -> dict[str, AMDReg]:
   return {reg:cls(name=reg, offset=off, segment=seg, fields=fields) for reg,(off,seg,fields) in import_module(prefix, version, submod="regs").items()}

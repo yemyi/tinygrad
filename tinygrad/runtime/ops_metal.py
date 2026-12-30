@@ -1,4 +1,5 @@
 from __future__ import annotations
+from typing import cast
 import subprocess, pathlib, struct, ctypes, tempfile, functools, platform, weakref, threading, array, sys
 from tinygrad.helpers import to_mv, round_up, cache_dir, unwrap, prod, dedup, to_tuple
 import tinygrad.runtime.support.objc as objc
@@ -194,6 +195,7 @@ Compiled.pm_lower["CPU"] += PatternMatcher([
   (UPat(Ops.PARAM, name="p").f(Ops.AFTER, allow_any_len=True, name="t").index(UPat.const(0)).load(), poll_event)])
 
 class MetalDevice(Compiled):
+  arch:str
   renderers = [MetalRenderer]
   opened:weakref.WeakSet[MetalDevice] = weakref.WeakSet()
 
@@ -263,7 +265,8 @@ class MetalDevice(Compiled):
       cmd.setKernelBuffer_offset_atIndex(buf.meta, buf.offset + off, 0)
       if barrier: cmd.setBarrier()
       cmd.concurrentDispatchThreadgroups_threadsPerThreadgroup(metal.MTLSize(*dims[:3]), metal.MTLSize(*dims[3:]))
-    buf.host.view(fmt='Q')[-1 - len(cmds) - len(pipes):] = array.array('Q', [icb.value, *[c.value for c in commands], *[p.value for p in pipes]])
+    handles = [icb.value, *[c.value for c in commands], *[p.value for p in pipes]]
+    buf.host.view(fmt='Q')[-1 - len(cmds) - len(pipes):] = array.array('Q', cast(list[int], handles))
     self.icbs[buf] = (icb, commands)
     return UOp(Ops.NOOP)
 

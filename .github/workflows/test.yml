@@ -162,7 +162,9 @@ jobs:
     - name: Lint bad-indentation and trailing-whitespace with pylint
       run: python -m pylint --disable=all -e W0311 -e C0303 --jobs=0 --indent-string='  ' --recursive=y .
     - name: Run pre-commit linting hooks
-      run: pre-commit run ruff --all-files
+      run: |
+        pre-commit run ruff --all-files
+        pre-commit run ty --all-files
     - name: Lint additional files with ruff
       run: |
         python3 -m ruff check examples/mlperf/ --ignore E501

@@ -1,6 +1,7 @@
 # mypy: ignore-errors
 from __future__ import annotations
 import ctypes, struct, functools, os, mmap, tempfile
+from typing import overload
 from tinygrad.runtime.autogen.am import am, smu_14_0_2
 from tinygrad.runtime.autogen import libc
 from tinygrad.runtime.support.amd import AMDReg, import_asic_regs
@@ -256,6 +257,10 @@ class MockMMIOInterface:
     for block in self.blocks:
       for addr in block.addrs: self._addr_block.setdefault(addr, block)
 
+  @overload
+  def __getitem__(self, index:int) -> int: ...
+  @overload
+  def __getitem__(self, index:slice) -> list[int]: ...
   def __getitem__(self, index:int|slice) -> int|list[int]:
     if isinstance(index, slice): return [self[i] for i in range(index.start or 0, index.stop or 0, index.step or 1)]
     if index == 0xde3: return VRAM_SIZE >> 20

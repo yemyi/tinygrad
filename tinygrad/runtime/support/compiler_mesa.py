@@ -7,7 +7,7 @@ from tinygrad.runtime.support.compiler_llvm import CPULLVMCompiler, expect, cerr
 # NB: compilers assume mesa's glsl type cache is managed externally with mesa.glsl_type_singleton_init_or_ref() and mesa.glsl_type_singleton_decref()
 
 def rzalloc(typ, ctx=None, **kwargs):
-  s = ctypes.cast(mesa.rzalloc_size(ctypes.cast(ctx, ctypes.c_void_p), ctypes.sizeof(typ)), ctypes.POINTER(typ))
+  s = ctypes.cast(mesa.rzalloc_size(ctypes.cast(ctx, ctypes.c_void_p), ctypes.sizeof(typ)), ctypes.POINTER(typ))  # ty: ignore[invalid-argument-type]
   for k,v in kwargs.items(): setattr(s.contents, k, v)
   return s
 
